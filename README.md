@@ -2,7 +2,6 @@
 
 Two independent immediate-mode component libraries 
 
-![egui gallery](validation/egui-motion.png)
 
 | Implementation | Core | Interactive gallery | Host dependency |
 |---|---|---|---|
