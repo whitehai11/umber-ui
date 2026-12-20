@@ -10,8 +10,9 @@ struct Gallery {
   Ui k;
   int page = 0, mode = 1, preset = 0, samples = 24, item = 0, sub = 0, nav = 0,
       radio = 0;
-  bool enabled = true, grid = true, locked = false, fold = false, pop = false,
-       dialog = false, palette = false, panel = false;
+  bool finder = false, enabled = true, grid = true, locked = false,
+       fold = false, pop = false, dialog = false, palette = false,
+       panel = false;
   float duration = .68f, lo = .16f, hi = .82f, number = 12;
   Curve envelope{.18f, .76f, .63f, .24f};
   Ramp ramp;
@@ -22,10 +23,10 @@ struct Gallery {
   Items presets{"Soft rise", "Linear", "Ease out", "Step"},
       modes{"Once", "Loop", "Mirror"};
   void motion() {
+    k.dropdown("Preset", presets, preset);
     k.columns("motion",
               {[&] {
                  k.section("Playback", [&] {
-                   k.dropdown("Preset", presets, preset);
                    k.segmented("cycle", modes, mode);
                    k.toggle("Live preview", enabled);
                  });
@@ -180,17 +181,33 @@ struct Gallery {
   void frame() {
     k.begin_frame();
     k.surface("Workbench", [&] {
-      k.header("Atelier", "Component collection");
-      k.tabs("gallery", {"Motion", "Fields", "Layout", "Overlays"}, page);
-      if (page == 0)
-        motion();
-      else if (page == 1)
-        fields();
-      else if (page == 2)
-        layouts();
-      else
-        overlays();
-      k.footer("Umber UI", "/  Dear ImGui");
+      k.accent_strip(-1, true);
+      k.header("Atelier", "");
+      k.sidebar("gallery",
+                {{"Motion", icons::motion},
+                 {"Fields", icons::controls},
+                 {"Layout", icons::grid},
+                 {"Overlays", icons::layers}},
+                page, [&] {
+                  if (page == 0)
+                    motion();
+                  else if (page == 1)
+                    fields();
+                  else if (page == 2)
+                    layouts();
+                  else
+                    overlays();
+                });
+      if (k.status_bar("Umber UI", "/  Dear ImGui", true))
+        finder = true;
+      k.floating("Find a page", finder, {280, 200}, [&] {
+        int result = -1;
+        if (k.searchable("Page", {"Motion", "Fields", "Layout", "Overlays"},
+                         result)) {
+          page = result;
+          finder = false;
+        }
+      });
       k.modal("Review changes", dialog, [&] {
         k.label("Apply these presentation settings?");
         if (k.button("Apply")) {
@@ -214,9 +231,9 @@ int main(int argc, char **argv) {
     std::cerr << SDL_GetError();
     return 1;
   }
-  int width = argc > 3 ? std::max(280, std::stoi(argv[3])) : 740;
+  int width = argc > 3 ? std::max(280, std::stoi(argv[3])) : 1040;
   auto win = SDL_CreateWindow("Umber / Dear ImGui", SDL_WINDOWPOS_CENTERED,
-                              SDL_WINDOWPOS_CENTERED, width, 640,
+                              SDL_WINDOWPOS_CENTERED, width, 750,
                               SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
   if (!win) {
     std::cerr << SDL_GetError();

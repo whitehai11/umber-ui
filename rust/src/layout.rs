@@ -11,6 +11,19 @@ impl Kit {
                 .show(ui, body)
         });
     }
+    /// A finite viewport for pinned navigation and status rows.
+    pub fn workspace(&self, ctx: &Context, body: impl FnOnce(&mut Ui)) {
+        let t = &self.theme;
+        CentralPanel::default()
+            .frame(
+                Frame::new()
+                    .fill(t.canvas)
+                    .corner_radius(t.panel_radius as u8)
+                    .stroke(Stroke::new(t.border, t.line))
+                    .inner_margin(t.pad as i8),
+            )
+            .show(ctx, body);
+    }
     pub fn window(&self, ctx: &Context, id: &str, size: Vec2, body: impl FnOnce(&mut Ui)) {
         Window::new(id)
             .title_bar(false)
@@ -31,24 +44,148 @@ impl Kit {
     pub fn spacer(&self, ui: &mut Ui, h: f32) {
         ui.add_space(h);
     }
+    pub fn accent_strip(&self, ui: &mut Ui, height: Option<f32>) {
+        self.paint_strip(ui, height, false);
+    }
+    pub fn window_accent(&self, ui: &mut Ui, height: Option<f32>) {
+        self.paint_strip(ui, height, true);
+    }
+    fn paint_strip(&self, ui: &mut Ui, height: Option<f32>, edge: bool) {
+        let t = &self.theme;
+        let h = height.unwrap_or(t.strip_height);
+        if h <= 0. {
+            return;
+        }
+        let r = if edge {
+            let outer = ui.clip_rect();
+            let top = outer.top();
+            let r = Rect::from_min_size(outer.min, vec2(outer.width(), h));
+            ui.add_space((top + h + t.unit - ui.cursor().top()).max(0.));
+            r
+        } else {
+            ui.allocate_exact_size(vec2(ui.available_width(), h), Sense::hover())
+                .0
+        };
+        let mut mesh = Mesh::default();
+        // Sample the quarter circles at the two upper corners.
+        let radius = t.panel_radius.min(h).min(r.width() / 2.);
+        for i in 0..18 {
+            let x = if i < 9 {
+                r.left() + radius * i as f32 / 8.
+            } else {
+                r.right() - radius * (17 - i) as f32 / 8.
+            };
+            let f = (x - r.left()) / r.width();
+            let dx = (radius - (x - r.left()).min(r.right() - x)).max(0.);
+            let top = radius - (radius * radius - dx * dx).max(0.).sqrt();
+            let color = Self::mix(t.accent_start, t.accent_end, f);
+            mesh.colored_vertex(pos2(x, r.top() + top), color);
+            mesh.colored_vertex(pos2(x, r.bottom()), color);
+            if i > 0 {
+                let n = i * 2;
+                mesh.add_triangle(n - 2, n - 1, n);
+                mesh.add_triangle(n, n - 1, n + 1);
+            }
+        }
+        ui.painter().add(mesh);
+    }
+    pub fn sidebar(
+        &self,
+        ui: &mut Ui,
+        id: &str,
+        tabs: &[(&str, &str)],
+        selected: &mut usize,
+        width: Option<f32>,
+        glow: bool,
+        content: impl FnOnce(&mut Ui, usize),
+    ) {
+        let t = &self.theme;
+        let w = width.unwrap_or(t.sidebar_width);
+        let h = (ui.available_height() - t.height - t.gap).max(t.height);
+        ui.push_id(id, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(vec2(w, h), Layout::top_down(Align::Min), |ui| {
+                    ui.painter().rect_filled(ui.max_rect(), 0, t.sidebar);
+                    ScrollArea::vertical().id_salt("navigation").show(ui, |ui| {
+                        for (i, (name, glyph)) in tabs.iter().enumerate() {
+                            let (rect, r) = ui.allocate_exact_size(vec2(w, w), Sense::click());
+                            if r.clicked() {
+                                *selected = i;
+                            }
+                            let a = ui.ctx().animate_bool_with_time(
+                                r.id,
+                                *selected == i,
+                                t.transition_ms / 1000.,
+                            );
+                            let p = ui.painter();
+                            p.rect_filled(
+                                rect,
+                                0,
+                                Self::mix(
+                                    if r.hovered() { t.hover } else { t.sidebar },
+                                    t.field,
+                                    a,
+                                ),
+                            );
+                            if glow && a > 0. {
+                                for ring in 1..=8 {
+                                    p.circle_filled(
+                                        rect.center(),
+                                        t.nav_icon * (0.30 + 0.07 * ring as f32),
+                                        t.accent.gamma_multiply(0.012 * a),
+                                    );
+                                }
+                            }
+                            p.text(
+                                rect.center(),
+                                Align2::CENTER_CENTER,
+                                *glyph,
+                                FontId::proportional(t.nav_icon),
+                                Self::mix(t.icon_idle, t.icon_active, a),
+                            );
+                            r.on_hover_text(*name);
+                        }
+                    });
+                });
+                ui.allocate_ui_with_layout(
+                    vec2(ui.available_width(), h),
+                    Layout::top_down(Align::Min),
+                    |ui| {
+                        ScrollArea::vertical()
+                            .id_salt("content")
+                            .max_height(h)
+                            .auto_shrink([false, false])
+                            .show(ui, |ui| content(ui, *selected));
+                    },
+                );
+            })
+        });
+    }
+    fn heading(&self, ui: &Ui, title: &str) -> RichText {
+        let mut text = RichText::new(title).size(self.theme.title);
+        if ui.ctx().fonts(|f| {
+            f.families()
+                .contains(&FontFamily::Name("umber-heading".into()))
+        }) {
+            text = text.family(FontFamily::Name("umber-heading".into()));
+        }
+        text
+    }
     pub fn header(&self, ui: &mut Ui, title: &str, detail: &str, actions: impl FnOnce(&mut Ui)) {
         ui.horizontal_wrapped(|ui| {
-            let mut text = RichText::new(title).size(self.theme.title);
-            if ui.ctx().fonts(|f| {
-                f.families()
-                    .contains(&FontFamily::Name("umber-heading".into()))
-            }) {
-                text = text.family(FontFamily::Name("umber-heading".into()));
-            }
-            ui.label(text);
+            ui.label(self.heading(ui, title));
             self.muted(ui, detail);
             actions(ui);
         });
         self.separator(ui);
     }
     pub fn footer(&self, ui: &mut Ui, text: &str, detail: &str) {
+        self.status_bar(ui, text, detail, false);
+    }
+    pub fn status_bar(&self, ui: &mut Ui, text: &str, detail: &str, search: bool) -> bool {
         self.separator(ui);
-        ui.horizontal_wrapped(|ui| {
+        let mut clicked = false;
+        ui.horizontal(|ui| {
             ui.label(
                 RichText::new(text)
                     .size(self.theme.small)
@@ -59,7 +196,33 @@ impl Kit {
                     .size(self.theme.small)
                     .color(self.theme.muted),
             );
+            if search {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let t = &self.theme;
+                    let (r, response) = ui.allocate_exact_size(Vec2::splat(t.icon), Sense::click());
+                    let radius = t.icon * 0.28;
+                    let center = r.min + Vec2::splat(radius * 1.35);
+                    let stroke = Stroke::new(
+                        t.border * 1.5,
+                        if response.hovered() {
+                            t.icon_active
+                        } else {
+                            t.icon_idle
+                        },
+                    );
+                    ui.painter().circle_stroke(center, radius, stroke);
+                    ui.painter().line_segment(
+                        [
+                            center + Vec2::splat(radius * 0.7),
+                            center + Vec2::splat(radius * 1.7),
+                        ],
+                        stroke,
+                    );
+                    clicked = response.on_hover_text("Search").clicked();
+                });
+            }
         });
+        clicked
     }
     pub fn panel(&self, ui: &mut Ui, id: &str, body: impl FnOnce(&mut Ui)) {
         let t = &self.theme;
@@ -77,7 +240,9 @@ impl Kit {
     }
     pub fn section(&self, ui: &mut Ui, title: &str, body: impl FnOnce(&mut Ui)) {
         self.panel(ui, title, |ui| {
-            self.muted(ui, title);
+            ui.vertical_centered(|ui| {
+                ui.label(self.heading(ui, title));
+            });
             self.separator(ui);
             body(ui);
         });
@@ -132,6 +297,7 @@ impl Kit {
         Resize::default()
             .id_salt(id)
             .resizable([false, true])
+            .default_width(ui.available_width())
             .default_height(height)
             .show(ui, |ui| {
                 self.scroll(ui, "scroll", ui.available_height(), body)
@@ -255,10 +421,39 @@ impl Kit {
         size: Vec2,
         body: impl FnOnce(&mut Ui),
     ) {
-        Window::new(id)
+        self.floating_with(ctx, id, open, size, crate::FloatingOptions::default(), body);
+    }
+    pub fn floating_with(
+        &self,
+        ctx: &Context,
+        id: &str,
+        open: &mut bool,
+        size: Vec2,
+        options: crate::FloatingOptions,
+        body: impl FnOnce(&mut Ui),
+    ) {
+        let mut frame = Frame::window(&ctx.style());
+        frame.fill = self
+            .theme
+            .canvas
+            .gamma_multiply(options.opacity.clamp(0., 1.));
+        let mut win = Window::new(id)
             .open(open)
+            .title_bar(options.title_bar)
             .default_size(size)
-            .show(ctx, body);
+            .frame(frame);
+        if let Some(pos) = options.initial_position {
+            win = win.default_pos(pos);
+        }
+        if options.auto_size {
+            win = win.auto_sized();
+        }
+        win.show(ctx, |ui| {
+            if options.strip {
+                self.accent_strip(ui, None);
+            }
+            body(ui);
+        });
     }
     pub fn draggable(
         &self,

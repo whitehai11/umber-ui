@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <misc/cpp/imgui_stdlib.h>
 #include <umber/ui.hpp>
 
@@ -29,7 +30,21 @@ bool Ui::button(const char *text) {
 }
 bool Ui::icon_button(const char *id, const char *glyph) {
   I::PushID(id);
-  bool hit = button(glyph);
+  float size = px(theme.height);
+  bool hit =
+      I::InvisibleButton("action", {size, size}, ImGuiButtonFlags_EnableNav);
+  auto a = I::GetItemRectMin();
+  ImVec2 center{a.x + size / 2, a.y + size / 2};
+  float hot = animate(I::GetID("hover"), I::IsItemHovered(), theme.hover_ms);
+  auto d = I::GetWindowDrawList();
+  d->AddCircleFilled(center, size / 2 - px(theme.border),
+                     I::GetColorU32(mix(theme.panel, theme.hover, hot)));
+  d->AddCircle(center, size / 2 - px(theme.border),
+               I::GetColorU32(I::IsItemFocused() ? theme.accent : theme.line),
+               0, px(theme.border));
+  auto box = I::CalcTextSize(glyph);
+  d->AddText({center.x - box.x / 2, center.y - box.y / 2},
+             I::GetColorU32(theme.muted), glyph);
   tooltip(id);
   I::PopID();
   return hit;
@@ -57,6 +72,10 @@ bool mark(Ui &ui, const char *s, bool checked, bool circle) {
       d->AddCircleFilled({x, y}, side / 4, fg);
   } else {
     ImVec2 a{p.x, y - side / 2}, b{p.x + side, y + side / 2};
+    float on =
+        ui.animate(I::GetID("selected"), checked ? 1.f : 0.f, t.active_ms);
+    bg = I::GetColorU32(Ui::mix(Ui::mix(t.field, t.hover, hot), t.accent, on));
+    fg = I::GetColorU32(t.handle);
     d->AddRectFilled(a, b, bg, ui.px(t.radius));
     d->AddRect(a, b, line, ui.px(t.radius), 0, ui.px(t.border));
     if (checked) {
@@ -71,7 +90,7 @@ bool mark(Ui &ui, const char *s, bool checked, bool circle) {
   I::PopID();
   return hit;
 }
-}
+} // namespace
 bool Ui::checkbox(const char *s, bool &v) {
   if (mark(*this, s, v, false)) {
     v = !v;
@@ -169,15 +188,25 @@ bool Ui::rail(const char *name, double &v, double min, double max,
   auto track = [&](float start, float end, ImVec4 color) {
     if (end > start) {
       float top = std::round(y - t / 2);
-      d->AddRectFilled({start, top}, {end, top + t}, I::GetColorU32(color));
+      d->AddRectFilled({start, top}, {end, top + t}, I::GetColorU32(color),
+                       t / 2);
     }
   };
-  track(left, left + length, theme.line);
-  track(upper ? low_x : left, high_x, theme.accent);
+  track(left, left + length, theme.grid);
+  float start = upper ? low_x : left;
+  if (high_x > start) {
+    int first = d->VtxBuffer.Size;
+    track(start, high_x, theme.accent);
+    I::ShadeVertsLinearColorGradientKeepAlpha(
+        d, first, d->VtxBuffer.Size, {start, y}, {high_x, y},
+        I::GetColorU32(theme.accent_start), I::GetColorU32(theme.accent_end));
+  }
   float active =
       animate(I::GetID("drag"), I::IsItemActive() ? 1 : 0, theme.active_ms);
   auto knob = I::GetColorU32(mix(theme.handle, theme.accent, active));
-  detail::handle(*d, {low_x, y}, r, knob);
+  if (theme.show_slider_handle || upper || I::IsItemHovered() ||
+      I::IsItemActive())
+    detail::handle(*d, {low_x, y}, r, knob);
   if (upper)
     detail::handle(*d, {high_x, y}, r, knob);
   I::PopID();
@@ -380,4 +409,4 @@ bool Ui::shortcut(const char *s, ImGuiKeyChord &chord) {
   I::PopID();
   return changed;
 }
-}
+} // namespace umber

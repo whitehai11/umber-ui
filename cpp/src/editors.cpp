@@ -48,7 +48,7 @@ float spline(const Curve &v, float u) {
                            (-a + 3 * b - 3 * c + d) * t * t * t),
                     0.f, 1.f);
 }
-}
+} // namespace
 bool Ui::curve(const char *s, Curve &v) {
   label(s);
   I::PushID(s);
@@ -231,7 +231,8 @@ bool Ui::list_box(const char *s, const Items &items, int &selected, float h) {
   return changed;
 }
 void Ui::tooltip(const char *s) {
-  if (I::IsItemHovered(ImGuiHoveredFlags_DelayShort) || I::IsItemFocused())
+  if (I::IsItemHovered(ImGuiHoveredFlags_DelayShort) ||
+      (I::GetIO().NavVisible && I::IsItemFocused()))
     I::SetTooltip("%s", s);
 }
 void Ui::context(const char *id, Body b) {
@@ -290,4 +291,4 @@ void Ui::notifications() {
     label(notice_.c_str());
   I::End();
 }
-}
+} // namespace umber

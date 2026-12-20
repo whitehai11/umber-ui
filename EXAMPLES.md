@@ -64,3 +64,28 @@ Launch either standalone executable as described in INTEGRATION.md.
 - Fields includes text, multiline and numeric input, shortcut capture, radio selection, searchable and multi-select dropdowns, a color picker and a filtered list.
 - Layout includes icon tabs, subtabs, scoped nesting, grid cells, scroll regions, a collapsible section, a vertically resizable shelf, a table and progress.
 - Overlays includes an anchored popup, a modal, context menus, tooltip, notification, floating palette, draggable notes, a composed control and live theme editing. Hover, press and hold, or tab through the controls to inspect live interaction states.
+
+## Add a sidebar and a status action
+
+In a C++ surface callback, compose navigation around any existing panel body. Keep page and search_open in your model.
+
+~~~cpp
+ui.accent_strip();
+ui.header("Workspace", "");
+ui.sidebar("pages", {{"Display", umber::icons::controls}, {"Layout", umber::icons::grid}},
+          page, [&] { if (page == 0) draw_display(); else draw_layout(); });
+if (ui.status_bar("Ready", "", true)) search_open = true;
+~~~
+
+The Rust sidebar passes the current selection to the content callback. Use this inside a Kit::workspace callback.
+
+~~~rust
+k.accent_strip(ui, None);
+k.header(ui, "Workspace", "", |_| {});
+k.sidebar(ui, "pages",
+    &[("Display", umber_ui::icons::CONTROLS), ("Layout", umber_ui::icons::GRID)],
+    &mut page, None, true, |ui, selected| {
+        if selected == 0 { draw_display(ui); } else { draw_layout(ui); }
+    });
+if k.status_bar(ui, "Ready", "", true) { search_open = true; }
+~~~

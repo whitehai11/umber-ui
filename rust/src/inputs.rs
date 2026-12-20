@@ -109,24 +109,33 @@ impl Widget for NumericRail<'_> {
         let p = ui.painter();
         p.line_segment(
             [pos2(left, y), pos2(left + span, y)],
-            Stroke::new(t.track, t.line),
+            Stroke::new(t.track, t.grid),
         );
         let lo = x(*self.value);
         let end = self.upper.as_deref().map(|v| x(*v)).unwrap_or(lo);
-        p.line_segment(
-            [
-                pos2(if self.upper.is_some() { lo } else { left }, y),
-                pos2(end, y),
-            ],
-            Stroke::new(t.track, t.accent),
-        );
+        let start = if self.upper.is_some() { lo } else { left };
+        if end > start {
+            let mut mesh = Mesh::default();
+            let radius = t.track / 2.;
+            for (x, color) in [(start, t.accent_start), (end, t.accent_end)] {
+                mesh.colored_vertex(pos2(x, y - radius), color);
+                mesh.colored_vertex(pos2(x, y + radius), color);
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(2, 1, 3);
+            p.circle_filled(pos2(start, y), radius, t.accent_start);
+            p.circle_filled(pos2(end, y), radius, t.accent_end);
+            p.add(mesh);
+        }
         let a = ui.ctx().animate_bool_with_time(
             r.id.with("active"),
             r.is_pointer_button_down_on(),
             t.active_ms / 1000.,
         );
         let knob = Kit::mix(t.handle, t.accent, a);
-        p.circle_filled(pos2(lo, y), t.knob, knob);
+        if t.show_slider_handle || self.upper.is_some() || r.hovered() || r.dragged() {
+            p.circle_filled(pos2(lo, y), t.knob, knob);
+        }
         if self.upper.is_some() {
             p.circle_filled(pos2(end, y), t.knob, knob);
         }
@@ -168,11 +177,50 @@ impl Kit {
         )))
     }
     pub fn icon_button(&self, ui: &mut Ui, id: &str, glyph: &str) -> Response {
-        ui.push_id(id, |ui| self.button(ui, glyph).on_hover_text(id))
-            .inner
+        ui.push_id(id, |ui| {
+            let t = &self.theme;
+            let (rect, r) = ui.allocate_exact_size(Vec2::splat(t.height), Sense::click());
+            let hot = ui
+                .ctx()
+                .animate_bool_with_time(r.id, r.hovered(), t.hover_ms / 1000.);
+            let p = ui.painter();
+            p.circle(
+                rect.center(),
+                t.height / 2. - t.border,
+                Self::mix(t.panel, t.hover, hot),
+                Stroke::new(t.border, if r.has_focus() { t.accent } else { t.line }),
+            );
+            p.text(
+                rect.center(),
+                Align2::CENTER_CENTER,
+                glyph,
+                FontId::proportional(t.body),
+                t.muted,
+            );
+            r.on_hover_text(id)
+        })
+        .inner
     }
     pub fn checkbox(&self, ui: &mut Ui, s: &str, v: &mut bool) -> Response {
-        ui.checkbox(v, s)
+        let t = &self.theme;
+        ui.scope(|ui| {
+            let on = ui.ctx().animate_bool_with_time(
+                ui.next_auto_id().with("checked"),
+                *v,
+                t.active_ms / 1000.,
+            );
+            let widgets = &mut ui.visuals_mut().widgets;
+            for state in [
+                &mut widgets.inactive,
+                &mut widgets.hovered,
+                &mut widgets.active,
+            ] {
+                state.bg_fill = Self::mix(state.bg_fill, t.accent, on);
+                state.fg_stroke = Stroke::new(t.border * 1.5, t.handle);
+            }
+            ui.checkbox(v, s)
+        })
+        .inner
     }
     pub fn toggle(&self, ui: &mut Ui, s: &str, v: &mut bool) -> Response {
         let t = &self.theme;
@@ -322,7 +370,10 @@ impl Kit {
     }
     pub fn number(&self, ui: &mut Ui, s: &str, v: &mut f32) -> Response {
         ui.label(s);
-        ui.add(DragValue::new(v))
+        ui.add_sized(
+            vec2(ui.available_width(), self.theme.height),
+            DragValue::new(v).fixed_decimals(3),
+        )
     }
     pub fn search(&self, ui: &mut Ui, s: &str, v: &mut String) -> Response {
         ui.add(

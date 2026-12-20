@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <cmath>
+#include <imgui_internal.h>
 #include <umber/ui.hpp>
 
 namespace umber {
@@ -10,12 +11,15 @@ Fonts load_fonts(const std::string &dir, const Theme &t, float s) {
   constexpr float em_to_cell = 1.35f;
   ImFontConfig config;
   config.RasterizerMultiply = 1.08f;
+  static const ImWchar icons[] = {0xe000, 0xe003, 0};
   return {atlas->AddFontFromFileTTF((dir + "/OpenSans-Regular.ttf").c_str(),
                                     t.body * s * em_to_cell, &config, ranges),
           atlas->AddFontFromFileTTF((dir + "/OpenSans-Semibold.ttf").c_str(),
                                     t.title * s * em_to_cell, &config, ranges),
           atlas->AddFontFromFileTTF((dir + "/OpenSans-Regular.ttf").c_str(),
-                                    t.small * s * em_to_cell, &config, ranges)};
+                                    t.small * s * em_to_cell, &config, ranges),
+          atlas->AddFontFromFileTTF((dir + "/UmberSymbols.ttf").c_str(),
+                                    t.nav_icon * s, &config, icons)};
 }
 ImVec4 Ui::mix(ImVec4 a, ImVec4 b, float t) {
   return {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
@@ -179,7 +183,13 @@ void Ui::panel(const char *id, Body b) {
 }
 void Ui::section(const char *title, Body b) {
   panel(title, [&] {
-    muted(title);
+    I::PushFont(fonts.heading);
+    I::SetCursorPosX(I::GetCursorPosX() +
+                     std::max(0.f, (I::GetContentRegionAvail().x -
+                                    I::CalcTextSize(title).x) /
+                                       2));
+    label(title);
+    I::PopFont();
     separator();
     b();
   });
@@ -192,6 +202,87 @@ void Ui::muted(const char *s) {
 }
 void Ui::separator() { I::Separator(); }
 void Ui::spacer(float h) { I::Dummy({0, px(h)}); }
+void Ui::accent_strip(float height, bool window_edge) {
+  ImVec2 a = I::GetCursorScreenPos();
+  ImVec2 size{I::GetContentRegionAvail().x,
+              px(height < 0 ? theme.strip_height : height)};
+  if (size.y <= 0 || size.x <= 0)
+    return;
+  auto d = I::GetWindowDrawList();
+  if (window_edge) {
+    a = I::GetWindowPos();
+    size.x = I::GetWindowWidth();
+    d->PushClipRect(a, {a.x + size.x, a.y + size.y}, false);
+  }
+  int first = d->VtxBuffer.Size;
+  ImVec2 b{a.x + size.x, a.y + size.y};
+  d->AddRectFilled(a, b, I::GetColorU32(theme.handle), px(theme.panel_radius),
+                   ImDrawFlags_RoundCornersTop);
+  I::ShadeVertsLinearColorGradientKeepAlpha(
+      d, first, d->VtxBuffer.Size, a, {b.x, a.y},
+      I::GetColorU32(theme.accent_start), I::GetColorU32(theme.accent_end));
+  if (window_edge) {
+    d->PopClipRect();
+    I::SetCursorScreenPos(
+        {I::GetCursorScreenPos().x, a.y + size.y + px(theme.unit)});
+  } else
+    I::Dummy(size);
+}
+void Ui::sidebar(const char *id, const std::vector<Tab> &tabs, int &selected,
+                 Body content, float width, bool glow) {
+  I::PushID(id);
+  float h = std::max(px(theme.height), I::GetContentRegionAvail().y -
+                                           px(theme.height + theme.gap));
+  float w = px(width < 0 ? theme.sidebar_width : width);
+  I::PushStyleColor(ImGuiCol_ChildBg, theme.sidebar);
+  if (I::BeginChild("navigation", {w, h})) {
+    for (int i = 0; i < int(tabs.size()); ++i) {
+      I::PushID(i);
+      auto a = I::GetCursorScreenPos();
+      if (I::InvisibleButton("item", {w, w}, ImGuiButtonFlags_EnableNav))
+        selected = i;
+      auto d = I::GetWindowDrawList();
+      float on =
+          animate(I::GetID("selected"), selected == i, theme.transition_ms);
+      auto base = I::IsItemHovered() ? theme.hover : theme.sidebar;
+      d->AddRectFilled(a, {a.x + w, a.y + w},
+                       I::GetColorU32(mix(base, theme.field, on)));
+      ImVec2 center{a.x + w / 2, a.y + w / 2};
+      if (glow && on > 0) {
+        auto tint = theme.accent;
+        tint.w = .012f * on;
+        for (int ring = 1; ring <= 8; ++ring)
+          d->AddCircleFilled(center, px(theme.nav_icon) * (.30f + .07f * ring),
+                             I::GetColorU32(tint));
+      }
+      auto font = (fonts.symbols && tabs[i].icon.size() == 3 &&
+                   (unsigned char)tabs[i].icon[0] == 0xee)
+                      ? fonts.symbols
+                      : I::GetFont();
+      float size = px(theme.nav_icon);
+      auto glyph = tabs[i].icon.c_str();
+      auto box = font->CalcTextSizeA(size, FLT_MAX, 0, glyph);
+      d->AddText(font, size, {center.x - box.x / 2, center.y - box.y / 2},
+                 I::GetColorU32(mix(theme.icon_idle, theme.icon_active, on)),
+                 glyph);
+      tooltip(tabs[i].label.c_str());
+      I::PopID();
+    }
+  }
+  I::EndChild();
+  I::PopStyleColor();
+  I::SameLine();
+  I::PushStyleColor(ImGuiCol_ChildBg, theme.canvas);
+  bool visible = I::BeginChild("content", {0, h});
+  I::PopStyleColor();
+  if (visible) {
+    I::PushItemWidth(-FLT_MIN);
+    content();
+    I::PopItemWidth();
+  }
+  I::EndChild();
+  I::PopID();
+}
 void Ui::header(const char *title, const char *detail, Body actions) {
   I::AlignTextToFramePadding();
   I::PushFont(fonts.heading);
@@ -207,7 +298,8 @@ void Ui::header(const char *title, const char *detail, Body actions) {
   }
   separator();
 }
-void Ui::footer(const char *s, const char *detail) {
+void Ui::footer(const char *s, const char *detail) { status_bar(s, detail); }
+bool Ui::status_bar(const char *s, const char *detail, bool search) {
   separator();
   I::PushFont(fonts.small);
   muted(s);
@@ -216,6 +308,25 @@ void Ui::footer(const char *s, const char *detail) {
     muted(detail);
   }
   I::PopFont();
+  if (!search)
+    return false;
+  I::SameLine();
+  I::SetCursorPosX(
+      I::GetCursorPosX() +
+      std::max(0.f, I::GetContentRegionAvail().x - px(theme.icon)));
+  bool pressed = I::InvisibleButton(
+      "##search", {px(theme.icon), px(theme.icon)}, ImGuiButtonFlags_EnableNav);
+  auto a = I::GetItemRectMin();
+  float r = px(theme.icon) * .28f;
+  ImVec2 c{a.x + r * 1.35f, a.y + r * 1.35f};
+  auto ink =
+      I::GetColorU32(I::IsItemHovered() ? theme.icon_active : theme.icon_idle);
+  auto d = I::GetWindowDrawList();
+  d->AddCircle(c, r, ink, 0, px(theme.border * 1.5f));
+  d->AddLine({c.x + r * .7f, c.y + r * .7f}, {c.x + r * 1.7f, c.y + r * 1.7f},
+             ink, px(theme.border * 1.5f));
+  tooltip("Search");
+  return pressed;
 }
 void Ui::disabled(bool d, Body b) {
   I::BeginDisabled(d);
@@ -299,10 +410,24 @@ bool Ui::icon_tabs(const char *id, const std::vector<Tab> &v, int &n) {
   return tab_row(id, v, n, false);
 }
 void Ui::floating(const char *id, bool &open, ImVec2 size, Body b) {
+  floating(id, open, size, FloatingOptions{}, b);
+}
+void Ui::floating(const char *id, bool &open, ImVec2 size,
+                  FloatingOptions options, Body b) {
   if (!open)
     return;
   I::SetNextWindowSize({px(size.x), px(size.y)}, ImGuiCond_FirstUseEver);
-  if (I::Begin(id, &open)) {
+  if (options.initial_position.x >= 0 && options.initial_position.y >= 0)
+    I::SetNextWindowPos(
+        {px(options.initial_position.x), px(options.initial_position.y)},
+        ImGuiCond_FirstUseEver);
+  I::SetNextWindowBgAlpha(std::clamp(options.opacity, 0.f, 1.f));
+  if (I::Begin(
+          id, &open,
+          (options.title_bar ? 0 : ImGuiWindowFlags_NoTitleBar) |
+              (options.auto_size ? ImGuiWindowFlags_AlwaysAutoResize : 0))) {
+    if (options.strip)
+      accent_strip();
     I::PushItemWidth(-FLT_MIN);
     b();
     I::PopItemWidth();
@@ -312,4 +437,4 @@ void Ui::floating(const char *id, bool &open, ImVec2 size, Body b) {
 void Ui::draggable(const char *id, bool &open, ImVec2 size, Body b) {
   floating(id, open, size, b);
 }
-}
+} // namespace umber

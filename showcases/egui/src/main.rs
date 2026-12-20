@@ -2,6 +2,7 @@ use std::{fs::File, io::BufWriter};
 use umber_ui::{egui::*, Kit, Shortcut, Stop};
 struct Gallery {
     k: Kit,
+    finder: bool,
     page: usize,
     mode: usize,
     preset: usize,
@@ -45,6 +46,7 @@ impl Gallery {
         k.apply(ctx);
         Self {
             k,
+            finder: false,
             page: std::env::args()
                 .nth(2)
                 .and_then(|s| s.parse().ok())
@@ -85,10 +87,10 @@ impl Gallery {
     }
     fn motion(&mut self, ui: &mut Ui) {
         let k = &self.k;
+        k.dropdown(ui, "Preset", PRESETS, &mut self.preset);
         k.columns(ui, "motion", 2, |ui, i| {
             if i == 0 {
                 k.section(ui, "Playback", |ui| {
-                    k.dropdown(ui, "Preset", PRESETS, &mut self.preset);
                     k.segmented(ui, "cycle", &["Once", "Loop", "Mirror"], &mut self.mode);
                     k.toggle(ui, "Live preview", &mut self.enabled);
                 });
@@ -279,22 +281,53 @@ impl Gallery {
 impl eframe::App for Gallery {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         let k = self.k.clone();
-        k.surface(ctx, |ui| {
-            k.header(ui, "Atelier", "Component collection", |_| {});
-            k.tabs(
+        k.workspace(ctx, |ui| {
+            k.window_accent(ui, None);
+            k.header(ui, "Atelier", "", |_| {});
+            let mut selected = self.page;
+            k.sidebar(
                 ui,
                 "gallery",
-                &["Motion", "Fields", "Layout", "Overlays"],
-                &mut self.page,
+                &[
+                    ("Motion", umber_ui::icons::MOTION),
+                    ("Fields", umber_ui::icons::CONTROLS),
+                    ("Layout", umber_ui::icons::GRID),
+                    ("Overlays", umber_ui::icons::LAYERS),
+                ],
+                &mut selected,
+                None,
+                true,
+                |ui, page| match page {
+                    0 => self.motion(ui),
+                    1 => self.fields(ui),
+                    2 => self.layout(ui),
+                    _ => self.overlays(ui),
+                },
             );
-            match self.page {
-                0 => self.motion(ui),
-                1 => self.fields(ui),
-                2 => self.layout(ui),
-                _ => self.overlays(ui),
+            self.page = selected;
+            if k.status_bar(ui, "Umber UI", "/  egui", true) {
+                self.finder = true;
             }
-            k.footer(ui, "Umber UI", "/  egui");
         });
+        let mut result = usize::MAX;
+        k.floating(
+            ctx,
+            "Find a page",
+            &mut self.finder,
+            vec2(280., 200.),
+            |ui| {
+                k.searchable(
+                    ui,
+                    "Page",
+                    &["Motion", "Fields", "Layout", "Overlays"],
+                    &mut result,
+                );
+            },
+        );
+        if result < 4 {
+            self.page = result;
+            self.finder = false;
+        }
         k.modal(ctx, "review", &mut self.dialog, |ui| {
             k.label(ui, "Apply these presentation settings?");
             ui.horizontal(|ui| {
@@ -349,12 +382,12 @@ fn main() -> eframe::Result {
     let width = std::env::args()
         .nth(3)
         .and_then(|s| s.parse::<f32>().ok())
-        .unwrap_or(740.)
+        .unwrap_or(1040.)
         .max(280.);
     eframe::run_native(
         "Umber / egui",
         eframe::NativeOptions {
-            viewport: ViewportBuilder::default().with_inner_size([width, 640.]),
+            viewport: ViewportBuilder::default().with_inner_size([width, 750.]),
             ..Default::default()
         },
         Box::new(|cc| Ok(Box::new(Gallery::new(&cc.egui_ctx)))),
