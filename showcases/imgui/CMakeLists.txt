@@ -1,0 +1,7 @@
+if(NOT TARGET SDL2::SDL2)
+  find_package(SDL2 REQUIRED CONFIG)
+endif()
+add_executable(umber_gallery main.cpp ${IMGUI_DIR}/backends/imgui_impl_sdl2.cpp ${IMGUI_DIR}/backends/imgui_impl_sdlrenderer2.cpp)
+target_link_libraries(umber_gallery PRIVATE umber::ui SDL2::SDL2)
+target_include_directories(umber_gallery PRIVATE ${IMGUI_DIR}/backends)
+target_compile_definitions(umber_gallery PRIVATE UMBER_FONT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../../design/fonts" SDL_MAIN_HANDLED)

@@ -1,0 +1,9 @@
+[package]
+name = "umber-ui"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Compact immediate-mode controls and layout for egui"
+
+[dependencies]
+egui = "=0.31.1"

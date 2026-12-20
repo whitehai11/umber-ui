@@ -1,0 +1,7 @@
+
+*.md
+!README.md
+!EXAMPLES.md
+
+/tools/
+/validation/
