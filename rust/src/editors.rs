@@ -280,21 +280,27 @@ impl Kit {
         if headers.is_empty() {
             return;
         }
-        self.grid(
-            ui,
-            id,
-            headers.len(),
-            headers.len() * (rows.len() + 1),
-            |ui, i| {
-                let row = i / headers.len();
-                let col = i % headers.len();
-                if row == 0 {
-                    self.muted(ui, headers[col]);
-                } else {
-                    ui.label(rows[row - 1].get(col).copied().unwrap_or(""));
-                }
-            },
-        );
+        ui.push_id(id, |ui| {
+            let t = &self.theme;
+            Frame::new()
+                .fill(t.field)
+                .inner_margin(t.unit as i8)
+                .show(ui, |ui| {
+                    ui.columns(headers.len(), |cols| {
+                        for (col, title) in cols.iter_mut().zip(headers) {
+                            col.label(*title);
+                        }
+                    });
+                });
+            for row in rows {
+                self.separator(ui);
+                ui.columns(headers.len(), |cols| {
+                    for (i, col) in cols.iter_mut().enumerate() {
+                        col.label(row.get(i).copied().unwrap_or(""));
+                    }
+                });
+            }
+        });
     }
     pub fn list_box(
         &self,

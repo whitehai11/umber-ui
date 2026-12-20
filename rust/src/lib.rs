@@ -1,3 +1,9 @@
+pub mod icons {
+    pub const MOTION: &str = "\u{e000}";
+    pub const CONTROLS: &str = "\u{e001}";
+    pub const GRID: &str = "\u{e002}";
+    pub const LAYERS: &str = "\u{e003}";
+}
 pub use egui;
 pub use theme::Theme;
 mod editors;
@@ -7,6 +13,26 @@ mod theme;
 pub use editors::Stop;
 use egui::*;
 pub use inputs::{Rail, Shortcut};
+
+#[derive(Clone, Copy)]
+pub struct FloatingOptions {
+    pub title_bar: bool,
+    pub strip: bool,
+    pub auto_size: bool,
+    pub opacity: f32,
+    pub initial_position: Option<Pos2>,
+}
+impl Default for FloatingOptions {
+    fn default() -> Self {
+        Self {
+            title_bar: true,
+            strip: false,
+            auto_size: false,
+            opacity: 1.,
+            initial_position: None,
+        }
+    }
+}
 
 #[derive(Clone, Default)]
 pub struct Kit {
@@ -30,6 +56,14 @@ impl Kit {
                 .insert(name.into(), FontData::from_owned(data).into());
             f.families.entry(family).or_default().insert(0, name.into());
         }
+        f.font_data.insert(
+            "umber-symbols".into(),
+            FontData::from_static(include_bytes!("../../design/fonts/UmberSymbols.ttf")).into(),
+        );
+        f.families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(1, "umber-symbols".into());
         ctx.set_fonts(f);
     }
     pub fn apply(&self, ctx: &Context) {

@@ -7,6 +7,10 @@
 #include <vector>
 
 namespace umber {
+namespace icons {
+inline constexpr char motion[] = u8"\ue000", controls[] = u8"\ue001",
+                      grid[] = u8"\ue002", layers[] = u8"\ue003";
+}
 using Body = std::function<void()>;
 using Items = std::vector<std::string>;
 using Curve = std::array<float, 4>;
@@ -23,6 +27,7 @@ struct Fonts {
   ImFont *regular = nullptr;
   ImFont *heading = nullptr;
   ImFont *small = nullptr;
+  ImFont *symbols = nullptr;
 };
 Fonts load_fonts(const std::string &directory, const Theme &, float scale = 1);
 
@@ -36,7 +41,11 @@ public:
   void surface(const char *id, Body);
   void window(const char *id, ImVec2 initial_size, Body, bool *open = nullptr);
   void child(const char *id, float height, Body);
+  void accent_strip(float height = -1, bool window_edge = false);
+  void sidebar(const char *id, const std::vector<Tab> &, int &selected,
+               Body content, float width = -1, bool glow = true);
   void header(const char *title, const char *detail, Body actions = {});
+  bool status_bar(const char *text, const char *detail, bool search = false);
   void footer(const char *text, const char *detail = "");
   void section(const char *title, Body);
   void panel(const char *id, Body);
@@ -85,6 +94,13 @@ public:
   void tooltip(const char *);
   void notify(const char *text, float seconds = 3);
   void notifications();
+  struct FloatingOptions {
+    bool title_bar = true, strip = false, auto_size = false;
+    float opacity = 1;
+    ImVec2 initial_position{-1, -1};
+  };
+  void floating(const char *id, bool &open, ImVec2 size,
+                FloatingOptions options, Body);
   void floating(const char *id, bool &open, ImVec2 size, Body);
   void draggable(const char *id, bool &open, ImVec2 size, Body);
   void label(const char *);
@@ -104,4 +120,4 @@ private:
   std::string notice_;
   double notice_end_ = 0;
 };
-}
+} // namespace umber
